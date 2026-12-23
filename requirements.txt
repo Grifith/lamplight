@@ -1,0 +1,12 @@
+# Runtime dependencies, pinned to the versions the test suite runs against.
+requests==2.33.1
+openai==2.32.0
+python-dotenv==1.2.2
+streamlit==1.56.0
+pandas==3.0.2
+chromadb==1.5.8
+langgraph==1.1.9
+pydantic==2.13.3
+
+# Optional: charts in the Streamlit UI (app runs without it)
+plotly>=5.18,<7

@@ -1,0 +1,21 @@
+[project]
+name = "genie-chat"
+version = "0.1.0"
+description = "Streamlit chat app on the Databricks Genie API with a reasoning agent, LangGraph pipelines and ChromaDB memory"
+readme = "README.md"
+requires-python = ">=3.13"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+# Unit suites only; the other files in tests/ are manual diagnostics that need a live workspace.
+python_files = [
+    "test_genie_client.py",
+    "test_memory_system.py",
+    "test_genie_graph.py",
+    "test_utils.py",
+    "test_main.py",
+    "test_planner.py",
+    "test_key_insights_task.py",
+    "test_streamlit_helpers.py",
+]
