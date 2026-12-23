@@ -21,16 +21,20 @@ except ImportError:
 
 def read_databricks_config(profile: Optional[str] = None) -> Tuple[str, str]:
     """
-    Read Databricks configuration from ~/.databrickscfg file.
+    Read Databricks host and token.
+
+    Uses the given profile in ~/.databrickscfg. If that file does not exist,
+    falls back to the DATABRICKS_HOST and DATABRICKS_TOKEN environment variables
+    (useful in containers and CI).
 
     Args:
         profile: The profile name to read from. If None, uses DATABRICKS_PROFILE env var or defaults to "DEFAULT"
 
     Returns:
-        tuple: (host, token) from the configuration file
+        tuple: (host, token)
 
     Raises:
-        FileNotFoundError: If .databrickscfg file doesn't exist
+        FileNotFoundError: If .databrickscfg doesn't exist and the env vars are not set
         ValueError: If profile is not found in config
 
     Example:
@@ -43,9 +47,13 @@ def read_databricks_config(profile: Optional[str] = None) -> Tuple[str, str]:
     config_path = Path.home() / ".databrickscfg"
 
     if not config_path.exists():
+        env_host = os.getenv("DATABRICKS_HOST", "").rstrip("/")
+        env_token = os.getenv("DATABRICKS_TOKEN", "")
+        if env_host and env_token:
+            return env_host, env_token
         raise FileNotFoundError(
             f"Databricks config file not found at {config_path}\n"
-            f"Please create it or run 'databricks configure --token'"
+            f"Run 'databricks configure --token', or set DATABRICKS_HOST and DATABRICKS_TOKEN"
         )
 
     config = configparser.ConfigParser()

@@ -6,7 +6,9 @@ Run: python tests/test_utils.py
 
 import sys
 import unittest
-from unittest.mock import patch, mock_open
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 import os
 
 sys.path.insert(0, ".")
@@ -69,53 +71,80 @@ class TestGetLlmModelName(unittest.TestCase):
 
 
 class TestReadDatabricksConfig(unittest.TestCase):
+    """Runs against a temporary home directory, never the real ~/.databrickscfg."""
 
     _SAMPLE_CONFIG = """
 [DEFAULT]
-host = https://my-workspace.databricks.com
+host = https://my-workspace.databricks.com/
 token = test_default_token_123
 
 [STAGING]
 host = https://staging.databricks.com
 token = test_staging_token_456
+
+[EMPTY]
+host =
+token =
 """
 
-    @patch("builtins.open", mock_open(read_data=_SAMPLE_CONFIG))
-    @patch("os.path.exists", return_value=True)
-    def test_reads_default_profile(self, _):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name)
+        home_patch = patch("utils.Path.home", return_value=self.home)
+        home_patch.start()
+        self.addCleanup(home_patch.stop)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _write_config(self, text=None):
+        (self.home / ".databrickscfg").write_text(text or self._SAMPLE_CONFIG)
+
+    def test_reads_default_profile_and_strips_trailing_slash(self):
+        self._write_config()
         url, token = utils.read_databricks_config("DEFAULT")
-        self.assertIn("databricks", url)
-        self.assertIn("token", token)
+        self.assertEqual(url, "https://my-workspace.databricks.com")
+        self.assertEqual(token, "test_default_token_123")
 
-    @patch("builtins.open", mock_open(read_data=_SAMPLE_CONFIG))
-    @patch("os.path.exists", return_value=True)
-    def test_reads_named_profile(self, _):
+    def test_reads_named_profile(self):
+        self._write_config()
         url, token = utils.read_databricks_config("STAGING")
-        self.assertIn("staging", url)
+        self.assertEqual(url, "https://staging.databricks.com")
+        self.assertEqual(token, "test_staging_token_456")
 
-    @patch("os.path.exists", return_value=False)
+    @patch.dict(os.environ, {"DATABRICKS_PROFILE": "STAGING"})
+    def test_profile_defaults_to_env_var(self):
+        self._write_config()
+        url, _ = utils.read_databricks_config()
+        self.assertEqual(url, "https://staging.databricks.com")
+
+    def test_unknown_profile_raises(self):
+        self._write_config()
+        with self.assertRaises(ValueError):
+            utils.read_databricks_config("NOPE")
+
+    def test_empty_host_or_token_raises(self):
+        self._write_config()
+        with self.assertRaises(ValueError):
+            utils.read_databricks_config("EMPTY")
+
     @patch.dict(os.environ, {
-        "DATABRICKS_HOST": "https://env-ws.databricks.com",
+        "DATABRICKS_HOST": "https://env-ws.databricks.com/",
         "DATABRICKS_TOKEN": "envtoken",
     })
-    def test_falls_back_to_env_vars_when_no_config_file(self, _):
-        """Should fall back to DATABRICKS_HOST / DATABRICKS_TOKEN env vars."""
-        try:
-            url, token = utils.read_databricks_config()
-            self.assertIsInstance(url, str)
-            self.assertIsInstance(token, str)
-        except Exception:
-            pass  # acceptable — config file missing behaviour is implementation-defined
+    def test_falls_back_to_env_vars_when_no_config_file(self):
+        url, token = utils.read_databricks_config()
+        self.assertEqual(url, "https://env-ws.databricks.com")
+        self.assertEqual(token, "envtoken")
 
-    @patch("builtins.open", mock_open(read_data="[DEFAULT]\nhost=\ntoken="))
-    @patch("os.path.exists", return_value=True)
-    def test_returns_strings_even_when_empty_values(self, _):
-        try:
-            url, token = utils.read_databricks_config()
-            self.assertIsInstance(url, str)
-            self.assertIsInstance(token, str)
-        except Exception:
-            pass  # acceptable — implementation may raise on empty host
+    @patch.dict(os.environ, {"DATABRICKS_HOST": "https://env-ws.databricks.com", "DATABRICKS_TOKEN": "envtoken"})
+    def test_config_file_wins_over_env_vars(self):
+        self._write_config()
+        url, _ = utils.read_databricks_config("DEFAULT")
+        self.assertEqual(url, "https://my-workspace.databricks.com")
+
+    def test_missing_config_and_env_raises(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(FileNotFoundError):
+                utils.read_databricks_config("DEFAULT")
 
 
 # ── run ────────────────────────────────────────────────────────────────────
